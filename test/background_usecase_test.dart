@@ -27,7 +27,9 @@ void main() {
         ..execute(observer);
       await Future.delayed(Duration(milliseconds: 500));
       usecase.dispose();
-      await Future.delayed(Duration(milliseconds: 300));
+      // 700ms post-dispose (was 300ms): the task's second send happens at
+      // ~1000ms — wait past it to prove the disposed use case delivered nothing.
+      await Future.delayed(Duration(milliseconds: 700));
       expect(observer.number, 0);
       expect(observer.done, false);
       expect(observer.error, false);
@@ -81,7 +83,10 @@ class CounterUseCaseCancelled extends BackgroundUseCase<int, void> {
   static cancel(BackgroundUseCaseParams params) async {
     BackgroundUseCaseMessage<int> message = BackgroundUseCaseMessage(data: 0);
     params.port.send(message);
-    await Future.delayed(Duration(milliseconds: 500));
+    // 1s delay (was 500ms): keeps a deterministic margin so the test's dispose
+    // at ~500ms reliably precedes the second send — on newer Flutter/Dart the
+    // old 500/500 race delivered the message before dispose could cancel it.
+    await Future.delayed(Duration(milliseconds: 1000));
     message = BackgroundUseCaseMessage(data: 1);
     params.port.send(message);
   }

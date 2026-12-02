@@ -16,8 +16,6 @@ void main() {
 
   testWidgets('Controller can change data and refresh View',
       (WidgetTester tester) async {
-    final binding = tester.binding;
-    binding.addTime(const Duration(seconds: 3));
     await tester.pumpWidget(MaterialApp(
       home: CounterPage(
         onWidgetBuild: () {
@@ -96,8 +94,11 @@ class CounterController extends Controller {
   }
 
   void showSnackBar() {
-    final scaffoldState = getState() as ScaffoldState;
-    scaffoldState.showSnackBar(SnackBar(content: Text('Hi')));
+    // ScaffoldState.showSnackBar was removed from Flutter; the modern entry
+    // point is the ScaffoldMessenger, reached through the View's context.
+    final context = getContext();
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Hi')));
   }
 
   @override
