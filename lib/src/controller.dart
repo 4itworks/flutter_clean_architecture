@@ -77,6 +77,7 @@ import 'package:provider/provider.dart';
 abstract class Controller
     with WidgetsBindingObserver, RouteAware, ChangeNotifier {
   late bool _isMounted;
+  bool _isBound = false;
   late Logger logger;
   late GlobalKey<State<StatefulWidget>> _globalKey;
 
@@ -118,19 +119,21 @@ abstract class Controller
     }
   }
 
-  /// Wraps a [VoidCallback] so it silently no-ops when the [Controller] is not
-  /// mounted. This eliminates the need for manual `if (!isMounted) return;` in
-  /// every Presenter callback.
+  /// Wraps a [VoidCallback] so it silently no-ops when the View is not in the
+  /// tree (not bound, not mounted, or context detached). This eliminates the
+  /// need for manual `if (!isMounted) return;` in every Presenter callback.
+  /// Stricter than the old `_isMounted`-only check: also skips the
+  /// unmount-before-dispose window that previously crashed getContext() users.
   @protected
   VoidCallback guard(VoidCallback callback) => () {
-        if (_isMounted) callback();
+        if (isSafeMounted) callback();
       };
 
-  /// Wraps a typed callback so it silently no-ops when the [Controller] is not
-  /// mounted.
+  /// Wraps a typed callback so it silently no-ops when the View is not in the
+  /// tree.
   @protected
   void Function(T) guarded<T>(void Function(T) callback) => (T value) {
-        if (_isMounted) callback(value);
+        if (isSafeMounted) callback(value);
       };
 
   /// Unmounts the [Controller] from the `View`. Called by the `View` automatically.
@@ -188,12 +191,31 @@ abstract class Controller
   /// Initializes optional [Controller] variables that can be used for _refreshing and error displaying.
   /// This method is called automatically by the mounted `View`. Do not call.
   void initController(GlobalKey<State<StatefulWidget>> key) {
+    _isBound = true;
     _globalKey = key;
   }
 
   /// Check if the [Controller] is still mounted. This is useful for checking if the [Controller] is still
   @protected
   bool get isMounted => _isMounted;
+
+  /// Whether [getContext] is safe to call right now: the controller is bound to
+  /// a View, still mounted, and the View's keyed widget is currently in the tree.
+  /// Unlike [isMounted], this also covers the windows where the context is gone
+  /// before disposal (pre-build and unmount-before-dispose).
+  @protected
+  bool get isSafeMounted {
+    if (!_isMounted || !_isBound) return false;
+    return _globalKey.currentContext != null;
+  }
+
+  /// Nullable context accessor — never throws. Returns null whenever the View's
+  /// keyed widget is not currently in the tree (not yet built, removed before
+  /// dispose, or disposed). Prefer over [getContext] inside presenter callbacks,
+  /// timers, and async continuations.
+  @protected
+  BuildContext? get safeContext =>
+      isSafeMounted ? _globalKey.currentContext : null;
 
   /// Retrieves the [BuildContext] associated with the `View`. Will throw an error if initController() was not called prior.
   @protected

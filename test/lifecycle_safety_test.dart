@@ -159,8 +159,15 @@ void main() {
   });
 
   group('Controller guard/guarded', () {
-    test('guard invokes callback when controller is mounted', () {
+    // Updated for the isSafeMounted contract (Family 01 fix): guard/guarded now
+    // no-op unless the View is bound AND its keyed widget is in the tree, so the
+    // "invokes when mounted" cases need a bound, live View.
+    testWidgets('guard invokes callback when the View is live',
+        (WidgetTester tester) async {
       final controller = LifecycleTestController();
+      await tester.pumpWidget(MaterialApp(home: _TestPage(controller: controller)));
+      await tester.pump();
+
       int callCount = 0;
       final guarded = controller.guard(() => callCount++);
 
@@ -168,18 +175,27 @@ void main() {
       expect(callCount, 1);
     });
 
-    test('guard skips callback after controller disposal', () {
+    testWidgets('guard skips callback after controller disposal',
+        (WidgetTester tester) async {
       final controller = LifecycleTestController();
+      await tester.pumpWidget(MaterialApp(home: _TestPage(controller: controller)));
+      await tester.pump();
+
       int callCount = 0;
       final guarded = controller.guard(() => callCount++);
-      controller.dispose();
+      await tester.pumpWidget(Container());
+      await tester.pump();
 
       guarded();
       expect(callCount, 0);
     });
 
-    test('guarded invokes typed callback when controller is mounted', () {
+    testWidgets('guarded invokes typed callback when the View is live',
+        (WidgetTester tester) async {
       final controller = LifecycleTestController();
+      await tester.pumpWidget(MaterialApp(home: _TestPage(controller: controller)));
+      await tester.pump();
+
       int sum = 0;
       final guarded = controller.guarded<int>((v) => sum += v);
 
@@ -187,11 +203,16 @@ void main() {
       expect(sum, 5);
     });
 
-    test('guarded skips typed callback after controller disposal', () {
+    testWidgets('guarded skips typed callback after controller disposal',
+        (WidgetTester tester) async {
       final controller = LifecycleTestController();
+      await tester.pumpWidget(MaterialApp(home: _TestPage(controller: controller)));
+      await tester.pump();
+
       int sum = 0;
       final guarded = controller.guarded<int>((v) => sum += v);
-      controller.dispose();
+      await tester.pumpWidget(Container());
+      await tester.pump();
 
       guarded(5);
       expect(sum, 0);
@@ -252,6 +273,56 @@ void main() {
 
       // Callback fires after disposal — should silently no-op
       expect(() => callback(), returnsNormally);
+    });
+  });
+
+  group('safeContext / isSafeMounted (Family 01 fix)', () {
+    testWidgets('returns null/false when the View was never bound',
+        (WidgetTester tester) async {
+      final controller = LifecycleTestController();
+      expect(controller.isSafeMounted, false);
+      expect(controller.safeContext, isNull);
+    });
+
+    testWidgets('returns live context and true when mounted',
+        (WidgetTester tester) async {
+      final controller = LifecycleTestController();
+      await tester.pumpWidget(MaterialApp(home: _TestPage(controller: controller)));
+      await tester.pump();
+
+      expect(controller.isSafeMounted, true);
+      expect(controller.safeContext, same(controller.getContext()));
+    });
+
+    testWidgets('returns null/false after the View is removed',
+        (WidgetTester tester) async {
+      final controller = LifecycleTestController();
+      await tester.pumpWidget(MaterialApp(home: _TestPage(controller: controller)));
+      await tester.pump();
+
+      await tester.pumpWidget(Container());
+      await tester.pump();
+
+      expect(controller.isSafeMounted, false);
+      expect(controller.safeContext, isNull);
+    });
+
+    test('guard no-ops when the View was never bound (upgrade)', () {
+      final controller = LifecycleTestController();
+      final guarded = controller.guard(() {
+        controller.getContext(); // would throw without the upgrade
+      });
+
+      expect(() => guarded(), returnsNormally);
+    });
+
+    test('guarded no-ops when the View was never bound (upgrade)', () {
+      final controller = LifecycleTestController();
+      final guarded = controller.guarded<int>((v) {
+        controller.getContext();
+      });
+
+      expect(() => guarded(1), returnsNormally);
     });
   });
 }
